@@ -52,7 +52,7 @@ synsaveinstance({
 | `ShowStatus` | `true` | Shows progress in the top right |
 | `__DEBUG_MODE` | `false` | Prints extra information to the console |
  
-Every setting is listed at the top of [`saveinstance.luau`](saveinstance.luau), and [`loader.luau`](loader.luau) is a ready-to-edit version.
+Every setting is listed at the top of [`saveinstance.luau`](saveinstance.luau), in a block you can copy and edit.
  
 Setting a list, such as `IgnoreList`, replaces its default. Include the default entries you still want.
  
