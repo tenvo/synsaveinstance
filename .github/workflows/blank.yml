@@ -1,0 +1,24 @@
+name: Mirror API dump
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          URL=https://raw.githubusercontent.com/MaximumADHD/Roblox-Client-Tracker/roblox
+          curl -fsSL "$URL/Mini-API-Dump.json" -o dump.tmp
+          curl -fsSL "$URL/version.txt" -o version.tmp
+          jq -e '.Classes | length > 500' dump.tmp
+          mv dump.tmp Mini-API-Dump.json
+          mv version.tmp version.txt
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add Mini-API-Dump.json version.txt
+          git diff --cached --quiet || git commit -m "Update API dump"
+          git push
