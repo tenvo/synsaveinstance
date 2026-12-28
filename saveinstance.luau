@@ -69,7 +69,7 @@ local SaveinstanceOptions = {
 -- From your executor's workspace folder:
 local source = readfile("saveinstance.luau")
 -- Or from GitHub:
--- local source = game:HttpGet("https://raw.githubusercontent.com/YOUR_NAME/YOUR_REPO/main/saveinstance.luau", true)
+-- local source = game:HttpGet("https://raw.githubusercontent.com/tenvo/synsaveinstance/main/saveinstance.luau", true)
 
 local synsaveinstance = assert(loadstring(source, "saveinstance"))()
 synsaveinstance(SaveinstanceOptions)
@@ -150,6 +150,9 @@ local function ArrayToDict(t, hydridMode, valueOverride, typeStrict)
 
 	return tmp
 end
+
+-- * Backup copies of the files this script downloads (kept up to date by .github/workflows/mirror.yml)
+local REPO_URL = "https://raw.githubusercontent.com/tenvo/synsaveinstance/main/"
 
 local global_container
 do
@@ -288,15 +291,32 @@ do -- * Load Region of Déjà Vu
 
 		-- Credits @Reselim
 		local reselim_base64encode
-		pcall(function()
-			local b64_enc_buf = loadstring(
-				game:HttpGet("https://raw.githubusercontent.com/Reselim/Base64/master/Base64.lua", true),
-				"Base64"
-			)().encode
-			reselim_base64encode = function(raw)
-				return buffer.tostring(b64_enc_buf(buffer.fromstring(raw)))
+		-- * Tried in order: my repo, original repo, Base64.lua in the workspace folder
+		for _, getSource in
+			{
+				function()
+					return game:HttpGet(REPO_URL .. "Base64.lua", true)
+				end,
+				function()
+					return game:HttpGet("https://raw.githubusercontent.com/Reselim/Base64/master/Base64.lua", true)
+				end,
+				function()
+					return readfile("Base64.lua")
+				end,
+			}
+		do
+			local ok = pcall(function()
+				local b64_enc_buf = loadstring(getSource(), "Base64")().encode
+				local encode = function(raw)
+					return buffer.tostring(b64_enc_buf(buffer.fromstring(raw)))
+				end
+				assert(encode("\1\0\0\0\1") == "AQAAAAE=")
+				reselim_base64encode = encode
+			end)
+			if ok then
+				break
 			end
-		end)
+		end
 
 		-- * Tests if base64encode exists and works properly then benchmark it
 		if base64encode and base64encode("\1\0\0\0\1") == "AQAAAAE=" then
@@ -316,26 +336,6 @@ do -- * Load Region of Déjà Vu
 		if hash then
 			sha384 = function(data)
 				return hash(data, "sha384")
-			end
-		end
-
-		local filename = "RequireOnlineModule"
-
-		-- Credits @boatbomber
-		local hashlib_sha384
-		pcall(function()
-			hashlib_sha384 = loadstring(
-				game:HttpGet("https://raw.githubusercontent.com/luau/SomeHub/main/" .. filename .. ".luau", true),
-				filename
-			)()(4544052033).sha384
-		end)
-
-		-- * Tests if sha384 exists then benchmark it
-		if hashlib_sha384 then
-			if sha384 then
-				sha384 = benchmark(sha384, hashlib_sha384, test_str)
-			else
-				sha384 = hashlib_sha384
 			end
 		end
 
@@ -1529,13 +1529,31 @@ do
 			API_Dump = cached
 		else
 			-- * DeployHistory.txt now lists every build as "version-hidden", so dumps can't be looked up by version hash anymore
-			API_Dump = service.HttpService:JSONEncode(
-				service.HttpService:JSONDecode(game:HttpGet(TRACKER_URL .. "Mini-API-Dump.json", true)).Classes
-			) -- minify it
+			-- * Tried in order: live tracker, my repo, Mini-API-Dump.json in the workspace folder
+			local dump_version
+			for _, source in { TRACKER_URL, REPO_URL, "" } do
+				local function fetch(name)
+					return source == "" and readfile(name) or game:HttpGet(source .. name, true)
+				end
+
+				local ok, err = pcall(function()
+					local Classes = service.HttpService:JSONDecode(fetch("Mini-API-Dump.json")).Classes
+					assert(type(Classes) == "table" and next(Classes), "invalid API Dump")
+					API_Dump = service.HttpService:JSONEncode(Classes) -- minify it
+				end)
+
+				if ok then
+					pcall(function()
+						dump_version = string.split(fetch("version.txt"), ".")[2]
+					end)
+					break
+				end
+				warn("[DEBUG] No API Dump from " .. (source == "" and "workspace folder" or source), err)
+			end
+			assert(API_Dump, "Could not get an API Dump from any source")
 
 			-- Only cache the dump if it was made for this client version
-			local version_ok, tracker_version = pcall(game.HttpGet, game, TRACKER_URL .. "version.txt", true)
-			if version_ok and string.split(tracker_version, ".")[2] == CLIENT_VERSION_str then
+			if dump_version == CLIENT_VERSION_str then
 				pcall(writefile, CLIENT_VERSION_str, API_Dump)
 			else
 				warn("[DEBUG] API Dump might not match client version " .. version())
